@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<title>💧 Fontanero Virtual Eduardo Quiroz</title>
+<style>
+  :root{
+    --primary:#0096c7;
+    --primary-dark:#0077b6;
+    --user-bg:#cce5ff;
+    --bot-bg:#f8f9fa;
+    --page-bg:#e0f7fa;
+  }
+  html,body{height:100%;margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--page-bg);}
+  .app{display:flex;flex-direction:column;height:100vh;max-height:100vh;}
+  header{background:var(--primary);color:#fff;padding:12px 14px;text-align:center;font-size:1.15rem;box-shadow:0 2px 6px rgba(0,0,0,0.15);}
+  #chat{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:6px;}
+  .msg{max-width:78%;padding:10px 14px;border-radius:14px;word-break:break-word;font-size:0.98rem;line-height:1.35;}
+  .msg.user{align-self:flex-end;background:var(--user-bg);color:#03396c;}
+  .msg.bot{align-self:flex-start;background:var(--bot-bg);border:1px solid #ddd;color:#111;}
+  .img-msg{max-width:70%;border-radius:10px;border:1px solid #ccc;align-self:flex-start;}
+  #status{padding:4px 12px;text-align:center;color:#555;font-size:0.88rem;}
+  .controls{display:flex;gap:8px;padding:8px;background:#fff;border-top:1px solid #ddd;align-items:center;}
+  .controls #textInput{flex:1;padding:10px 12px;border-radius:20px;border:1px solid #bbb;font-size:1rem;outline:none;}
+  .controls button{width:44px;height:44px;border-radius:50%;border:none;background:var(--primary);color:#fff;font-size:1.05rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;}
+  .controls button.small{width:38px;height:38px}
+  .controls .file-btn{background:#fff;color:var(--primary);border:1px solid #ccc}
+  .hint{font-size:0.82rem;color:#666;padding:6px 12px;}
+  /* ensure controls always visible on small screens */
+  @media (max-height:600px){
+    header{padding:10px;font-size:1rem}
+    .controls{padding:6px}
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <header>💧 Fontanero Virtual Eduardo Quiroz</header>
+
+    <div id="chat" aria-live="polite"></div>
+    <div id="status" role="status"></div>
+
+    <div class="controls">
+      <input id="textInput" type="text" placeholder="Habla o escribe tu problema..." autocomplete="off" />
+      <button id="speakBtn" title="Hablar">🎤</button>
+      <button id="sendBtn" title="Enviar">➤</button>
+
+      <input id="imageInput" type="file" accept="image/*" style="display:none" />
+      <button id="imageBtn" class="file-btn small" title="Enviar foto">📷</button>
+
+      <button id="whatsappBtn" title="Contactar por WhatsApp">💬</button>
+    </div>
+    <div class="hint" id="hint">Consejo: permite el micrófono en Chrome. Si el reconocimiento no funciona usa el micrófono del teclado.</div>
+  </div>
+
+<script>
+// ---------- CONFIG (pegar tu API KEY AQUI) ----------
+const apiKey = "TU_API_KEY_AQUI"; // <<<--- reemplaza aquí con tu API Key (ej. "sk-...")
+// ---------- TU NUMERO DE WHATSAPP ----------
+const whatsappNumber = "+34611844783"; // (ya puesto) 
+// --------------------------------------------------
+
+const chat = document.getElementById('chat');
+const statusEl = document.getElementById('status');
+const textInput = document.getElementById('textInput');
+const speakBtn = document.getElementById('speakBtn');
+const sendBtn = document.getElementById('sendBtn');
+const imageBtn = document.getElementById('imageBtn');
+const imageInput = document.getElementById('imageInput');
+const whatsappBtn = document.getElementById('whatsappBtn');
+const hint = document.getElementById('hint');
+
+function addMessage(text, who){
+  if(!text) return;
+  const el = document.createElement('div');
+  el.className = 'msg ' + (who === 'user' ? 'user' : 'bot');
+  el.textContent = text;
+  chat.appendChild(el);
+  chat.scrollTop = chat.scrollHeight;
+}
+function addImagePreview(dataUrl){
+  const img = document.createElement('img');
+  img.src = dataUrl;
+  img.className = 'img-msg';
+  chat.appendChild(img);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+// Enviar mensaje a OpenAI ChatGPT
+async function askChatGPT(question){
+  if(!apiKey || apiKey === "TU_API_KEY_AQUI"){
+    addMessage("⚠️ Aún no has añadido la API Key de OpenAI. Edita el archivo y pega tu clave.", 'bot');
+    return;
+  }
+  statusEl.textContent = "💡 Consultando ChatGPT...";
+  try{
+    const resp = await fetch("https://api.openai.com/v1/chat/completions",{
+      method: "POST",
+      headers: {
+        "Content-Type":"application/json",
+        "Authorization":"Bearer " + apiKey
+      },
+      body: JSON.stringify({
+        model: "gpt-3.5-turbo",
+        messages: [{role:"user", content: question}],
+        temperature: 0.6,
+        max_tokens: 800
+      })
+    });
+    if(!resp.ok){
+      const errText = await resp.text();
+      console.error("OpenAI error:", resp.status, errText);
+      addMessage("⚠️ Error al conectar con ChatGPT (ver consola).", 'bot');
+    } else {
+      const data = await resp.json();
+      const answer = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "No hay respuesta.";
+      addMessage(answer.trim(), 'bot');
+    }
+  } catch(e){
+    console.error(e);
+    addMessage("⚠️ Error de red al conectar con ChatGPT.", 'bot');
+  }
+  statusEl.textContent = "";
+}
+
+// Enviar por texto (bot + WA aviso)
+sendBtn.addEventListener('click', ()=>{
+  const text = textInput.value.trim();
+  if(!text) return;
+  addMessage(text, 'user');
+  // abrir WhatsApp con aviso para que te llegue notificación (el usuario debe enviar)
+  const waText = "Consulta desde Fontanero Virtual: " + text;
+  const waUrl = `https://wa.me/${whatsappNumber.replace(/\D/g,'')}?text=${encodeURIComponent(waText)}`;
+  // abrir en ventana nueva (el usuario verá el mensaje preparado)
+  window.open(waUrl, '_blank');
+
+  textInput.value = '';
+  askChatGPT(text);
+});
+
+// Imagen
+imageBtn.addEventListener('click', ()=> imageInput.click());
+imageInput.addEventListener('change', ()=>{
+  if(!imageInput.files || !imageInput.files[0]) return;
+  const file = imageInput.files[0];
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    addImagePreview(e.target.result);
+    // opcional: abrir WhatsApp con aviso + la palabra "imagen" para notificación
+    const waText = "Consulta con imagen desde Fontanero Virtual.";
+    const waUrl = `https://wa.me/${whatsappNumber.replace(/\D/g,'')}?text=${encodeURIComponent(waText)}`;
+    window.open(waUrl, '_blank');
+  };
+  reader.readAsDataURL(file);
+});
+
+// WhatsApp boton directo (usuario puede pulsar para contactarte)
+whatsappBtn.addEventListener('click', ()=>{
+  const current = textInput.value.trim() || "Hola, quiero información sobre fontanería.";
+  const waUrl = `https://wa.me/${whatsappNumber.replace(/\D/g,'')}?text=${encodeURIComponent(current)}`;
+  window.open(waUrl, '_blank');
+});
+
+// --------- VOZ: SpeechRecognition robusto -----------
+let SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if(!SpeechRecognition){
+  statusEl.textContent = "⚠️ Reconocimiento de voz no disponible en este navegador. Puedes usar el micrófono del teclado.";
+} else {
+  const recognition = new SpeechRecognition();
+  recognition.lang = 'es-ES';
+  recognition.interimResults = true;
+  recognition.continuous = false;
+
+  let interim = '';
+  let finalText = '';
+
+  recognition.onstart = () => {
+    statusEl.textContent = "🎙️ Escuchando... habla claramente";
+    interim = '';
+    finalText = '';
+  };
+
+  recognition.onresult = (event) => {
+    // reconstruir texto
+    interim = '';
+    for(let i = event.resultIndex; i < event.results.length; i++){
+      const res = event.results[i];
+      const t = res[0].transcript;
+      if(res.isFinal){
+        finalText += t + ' ';
+      } else {
+        interim += t;
+      }
+    }
+    // mostrar en tiempo real en el input
+    textInput.value = (finalText + interim).trim();
+  };
+
+  recognition.onerror = (e) => {
+    console.error("Speech error", e);
+    statusEl.textContent = "⚠️ Error en reconocimiento de voz.";
+  };
+
+  recognition.onend = () => {
+    statusEl.textContent = "";
+    const toSend = (finalText || textInput.value || "").trim();
+    if(toSend){
+      // añadir mensaje al chat y enviar a ChatGPT
+      addMessage(toSend, 'user');
+      // abrir WhatsApp aviso para que te llegue notificación (usuario tendrá que pulsar enviar)
+      const waText = "Consulta por voz desde Fontanero Virtual: " + toSend;
+      const waUrl = `https://wa.me/${whatsappNumber.replace(/\D/g,'')}?text=${encodeURIComponent(waText)}`;
+      // abrir en ventana para notificar (no envía sin pulsar)
+      window.open(waUrl, '_blank');
+
+      // limpiar input y enviar al modelo
+      textInput.value = '';
+      finalText = '';
+      askChatGPT(toSend);
+    } else {
+      statusEl.textContent = "No se detectó voz. Intenta de nuevo.";
+      setTimeout(()=> statusEl.textContent = "", 1800);
+    }
+  };
+
+  // start on click
+  speakBtn.addEventListener('click', ()=>{
+    try{
+      recognition.start();
+    }catch(e){
+      console.error("Error starting recognition", e);
+      statusEl.textContent = "⚠️ No se pudo activar el micrófono.";
+      setTimeout(()=> statusEl.textContent = "", 2000);
+    }
+  });
+}
+
+// Accessibility: allow Enter key to send
+textInput.addEventListener('keydown', (e)=>{
+  if(e.key === 'Enter'){
+    e.preventDefault();
+    sendBtn.click();
+  }
+});
+
+// initial welcome
+addMessage("Hola — soy tu asistente. Describe el problema o pulsa 🎤 para dictar.", 'bot');
+
+</script>
+</body>
+</html>
